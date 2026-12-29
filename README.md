@@ -29,7 +29,11 @@ Usage list.
 - **Thinking levels (reasoning effort)**: when OmniRoute publishes
   `capabilities.effort_tiers` for a model, each tier becomes an OpenCode model
   variant (`{ id: tier, settings: { reasoningEffort: tier } }`) and appears as
-  the composer's **Thinking** menu. Models without declared tiers get no
+  the composer's **Thinking** menu. When a reasoning-capable model has no
+  declared tiers (manual custom models, some synced rows), the extension falls
+  back to the same conservative family map the RouterPlus extension uses
+  (`deepseek/*`, `claude-*`, `gpt-*`, Gemini, GLM, Kimi, MiniMax, Grok, Qwen,
+  …); models explicitly marked non-reasoning or from unknown families get no
   Thinking menu.
 - **Stable session ids for sticky routing**: every OmniRoute request carries
   one consistent `x-session-id` per OpenCode session (OmniRoute accepts
@@ -111,7 +115,9 @@ For provider `omniroute`, on every provider rebuild the plugin:
   through `ctx.provider.transform`)
 - registers every non-hidden chat model from the catalog with:
   - `variants` = one entry per `capabilities.effort_tiers` value:
-    `{ id: tier, settings: { reasoningEffort: tier } }`
+    `{ id: tier, settings: { reasoningEffort: tier } }`; if the model is
+    reasoning-capable but declares no tiers, the family heuristic in
+    `reasoningLevelsFor()` supplies them
   - `limit.context` = `context_length` (fallback `128000`)
   - `limit.output` = `max_output_tokens` (fallback `32768`)
   - `capabilities.tools` = `capabilities.tool_calling !== false`,
@@ -258,8 +264,11 @@ Environment overrides (used by tests, optional otherwise):
   (`usageLimitEnabled` with daily/weekly/5-hour USD limits).
 - OmniRoute's `/v1/models` does not publish pricing, so registered models carry
   no cost block.
-- Thinking levels come only from `capabilities.effort_tiers`; models without
-  declared tiers get no Thinking menu.
+- Thinking levels come from `capabilities.effort_tiers`; when a
+  reasoning-capable model declares none, the family heuristic in
+  `reasoningLevelsFor()` applies. A new reasoning family that is not in that
+  map gets no Thinking menu until a rule is added (or an OmniRoute
+  `reasoning_efforts` model-capability override is set).
 - Targets OpenChamber 2.10+ with OpenCode v2; legacy v1 config hooks are not
   included.
 

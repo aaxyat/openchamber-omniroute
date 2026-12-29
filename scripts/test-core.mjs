@@ -168,7 +168,7 @@ await check("normalizeModel maps limits, modalities, tools, effort tiers, and re
   assert.equal(codex.context, 400000)
   assert.equal(codex.output, core.DEFAULT_OUTPUT_LIMIT)
   assert.deepEqual(codex.input, ["text"])
-  assert.deepEqual(codex.reasoning, [])
+  assert.deepEqual(codex.reasoning, ["none", "low", "medium", "high", "xhigh"])
 
   const mini = core.normalizeModel(modelsPayload.data[4])
   assert.equal(mini.tools, false)
@@ -183,6 +183,95 @@ await check("isChatModel keeps chat and untyped models and drops other surfaces"
   assert.equal(core.isChatModel({ id: "a", type: "chat" }), true)
   assert.equal(core.isChatModel({ id: "a", type: "image" }), false)
   assert.equal(core.isChatModel({ id: "a", type: "embedding" }), false)
+})
+
+await check("reasoningLevelsFor maps prefixed and bare model families conservatively", () => {
+  assert.deepEqual(core.reasoningLevelsFor("routerplus/deepseek/deepseek-v4.1-flash-1214"), [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "max",
+  ])
+  assert.deepEqual(core.reasoningLevelsFor("deepseek/deepseek-v4.1-flash"), [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "max",
+  ])
+  assert.deepEqual(core.reasoningLevelsFor("cc/claude-opus-4-6"), ["low", "medium", "high", "max"])
+  assert.deepEqual(core.reasoningLevelsFor("codex/gpt-5.5"), [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+  ])
+  assert.deepEqual(core.reasoningLevelsFor("unc/turboderp/Qwen3.8-27B-exl3"), [
+    "none",
+    "low",
+    "medium",
+    "xhigh",
+  ])
+  assert.deepEqual(core.reasoningLevelsFor("google/gemini-2.5-pro"), ["low", "medium", "high"])
+  assert.deepEqual(core.reasoningLevelsFor("z-ai/glm-5.3"), ["low", "high", "max"])
+  assert.deepEqual(core.reasoningLevelsFor("openai/gpt-4o"), [])
+  assert.deepEqual(core.reasoningLevelsFor("claude-haiku-4-5"), [])
+  assert.deepEqual(core.reasoningLevelsFor("auto/best-coding"), [])
+  assert.deepEqual(core.reasoningLevelsFor(""), [])
+})
+
+await check("normalizeModel falls back to family heuristics only for reasoning-capable models without tiers", () => {
+  const heuristic = core.normalizeModel({
+    id: "routerplus/deepseek/deepseek-v4.1-flash-1214",
+    capabilities: { tool_calling: true, reasoning: true },
+  })
+  assert.deepEqual(heuristic.reasoning, ["none", "low", "medium", "high", "max"])
+  assert.equal(heuristic.reasoningCapable, true)
+
+  const declared = core.normalizeModel({
+    id: "routerplus/deepseek/deepseek-v4.1-flash-1214",
+    capabilities: { reasoning: true, effort_tiers: ["low", "high"] },
+  })
+  assert.deepEqual(declared.reasoning, ["low", "high"], "declared effort_tiers win")
+
+  const emptyDeclared = core.normalizeModel({
+    id: "deepseek/deepseek-v4.1-flash",
+    capabilities: { reasoning: true, effort_tiers: [] },
+  })
+  assert.deepEqual(emptyDeclared.reasoning, ["none", "low", "medium", "high", "max"])
+
+  const notReasoning = core.normalizeModel({
+    id: "deepseek/deepseek-v4.1-flash",
+    capabilities: { reasoning: false },
+  })
+  assert.deepEqual(notReasoning.reasoning, [])
+  assert.equal(notReasoning.reasoningCapable, false)
+
+  const nonReasoningFamily = core.normalizeModel({
+    id: "openai/gpt-4o",
+    capabilities: { reasoning: true },
+  })
+  assert.deepEqual(nonReasoningFamily.reasoning, [])
+
+  const unknownFamily = core.normalizeModel({
+    id: "vendor/mystery-model",
+    capabilities: { reasoning: true },
+  })
+  assert.deepEqual(unknownFamily.reasoning, [])
+
+  const silentCaps = core.normalizeModel({ id: "deepseek/deepseek-v4.1-flash" })
+  assert.deepEqual(silentCaps.reasoning, ["none", "low", "medium", "high", "max"])
+  assert.equal(silentCaps.reasoningCapable, true)
+
+  const storedHeuristic = core.normalizeStoredModel({
+    id: "routerplus/deepseek/deepseek-v4.1-flash-1214",
+    reasoning: [],
+    reasoningCapable: true,
+  })
+  assert.deepEqual(storedHeuristic.reasoning, ["none", "low", "medium", "high", "max"])
+  assert.equal(storedHeuristic.reasoningCapable, true)
 })
 
 await check("parseModels accepts OpenAI, bare-array, and models envelopes and dedupes", () => {

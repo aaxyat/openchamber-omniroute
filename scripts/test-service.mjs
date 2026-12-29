@@ -334,6 +334,11 @@ try {
     const codex = saved.json.state.models.find((m) => m.id === "codex/gpt-5.5")
     assert.equal(codex.output, 32768)
     assert.equal(codex.vision, false)
+    assert.deepEqual(
+      codex.reasoning,
+      ["none", "low", "medium", "high", "xhigh"],
+      "reasoning without effort_tiers falls back to the family heuristic",
+    )
     assert.equal(saved.json.state.catalog.count, 2)
     assert.equal(saved.json.state.catalog.registeredCount, 2)
     assert.equal(saved.json.state.usageStatus, "ok")

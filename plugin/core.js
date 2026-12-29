@@ -225,6 +225,213 @@ export function isChatModel(raw) {
   return !type || type === "chat"
 }
 
+// OmniRoute publishes `capabilities.effort_tiers` when it knows a model's
+// reasoning-effort levels. Manual custom models and some synced rows carry
+// `reasoning: true` without tiers; for those, fall back to the same family
+// map the RouterPlus extension uses (conservative: only known reasoning
+// families get levels, everything else gets none).
+const EFFORT_NONE_LOW_MEDIUM_HIGH = ["none", "low", "medium", "high"]
+const EFFORT_NONE_LOW_MEDIUM_HIGH_MAX = ["none", "low", "medium", "high", "max"]
+const EFFORT_LOW_MEDIUM_HIGH = ["low", "medium", "high"]
+const EFFORT_LOW_MEDIUM_HIGH_MAX = ["low", "medium", "high", "max"]
+
+// Returns the effort levels for one candidate id, or null when the id is not
+// a known family (so the caller can try a shorter suffix). An empty array is
+// an explicit "known non-reasoning model".
+function familyLevels(id) {
+  if (id.startsWith("claude-")) {
+    if (id === "claude-haiku-4-5") return []
+    if (id === "claude-haiku-5-5" || id === "claude-sonnet-5" || id === "claude-opus-5") {
+      return ["none", ...EFFORT_LOW_MEDIUM_HIGH_MAX]
+    }
+    if (id.startsWith("claude-fable-") || /^claude-(opus|sonnet|haiku)-5/.test(id)) {
+      return [...EFFORT_LOW_MEDIUM_HIGH_MAX]
+    }
+    if (/^claude-(opus|sonnet)-4-[678]$/.test(id)) return [...EFFORT_LOW_MEDIUM_HIGH_MAX]
+    return []
+  }
+
+  // DeepSeek hybrid chat (V3.1) and V4.x, prefixed or bare.
+  if (id.startsWith("deepseek/") || id.startsWith("deepseek-")) {
+    return [...EFFORT_NONE_LOW_MEDIUM_HIGH_MAX]
+  }
+
+  if (id.startsWith("gpt-")) {
+    if (id.startsWith("gpt-4")) return []
+    if (id.startsWith("gpt-5.4") || id.startsWith("gpt-5.5")) {
+      return ["none", "low", "medium", "high", "xhigh"]
+    }
+    if (id.startsWith("gpt-5.6") || id.startsWith("gpt-6")) {
+      return ["none", "low", "medium", "high", "xhigh", "max"]
+    }
+    if (id.startsWith("gpt-5")) return ["minimal", "low", "medium", "high"]
+    return []
+  }
+  if (
+    id === "openai/gpt-oss-120b" ||
+    id === "openai/gpt-oss-20b" ||
+    id === "gpt-oss-120b" ||
+    id === "gpt-oss-20b"
+  ) {
+    return [...EFFORT_LOW_MEDIUM_HIGH]
+  }
+
+  const gemini = id.startsWith("google/gemini-")
+    ? id.slice("google/".length)
+    : id.startsWith("gemini-")
+      ? id
+      : null
+  if (gemini) {
+    if (gemini.startsWith("gemini-2.5")) return [...EFFORT_LOW_MEDIUM_HIGH]
+    if (gemini === "gemini-3-flash-preview" || gemini === "gemini-3.1-flash-lite") {
+      return ["none", "minimal", "low", "medium", "high"]
+    }
+    if (gemini === "gemini-3.5-flash" || gemini === "gemini-3.5-flash-lite") {
+      return ["minimal", "low", "medium", "high"]
+    }
+    if (gemini.startsWith("gemini-3")) return [...EFFORT_LOW_MEDIUM_HIGH]
+    return null
+  }
+  if (id.startsWith("google/gemma-4") || id.startsWith("gemma-4")) {
+    return [...EFFORT_NONE_LOW_MEDIUM_HIGH]
+  }
+
+  const glm = id.startsWith("z-ai/glm-")
+    ? id.slice("z-ai/".length)
+    : id.startsWith("glm-")
+      ? id
+      : null
+  if (glm) {
+    if (glm.startsWith("glm-5.3") || glm === "glm-5.4") return ["low", "high", "max"]
+    if (glm.startsWith("glm-5")) return [...EFFORT_NONE_LOW_MEDIUM_HIGH_MAX]
+    return null
+  }
+
+  const kimi = id.startsWith("moonshotai/kimi-")
+    ? id.slice("moonshotai/".length)
+    : id.startsWith("morph/kimi-")
+      ? id.slice("morph/".length)
+      : id.startsWith("kimi-")
+        ? id
+        : null
+  if (kimi) {
+    if (kimi.includes("k3")) return ["none", "low", "high", "max"]
+    return [...EFFORT_NONE_LOW_MEDIUM_HIGH_MAX]
+  }
+
+  const minimax = id.startsWith("minimax/")
+    ? id.slice("minimax/".length)
+    : id.startsWith("minimax-")
+      ? id
+      : null
+  if (minimax) {
+    if (minimax === "minimax-m3") return [...EFFORT_NONE_LOW_MEDIUM_HIGH_MAX]
+    if (minimax === "minimax-m3.1-flash") return ["low", "medium", "high", "xhigh", "max"]
+    return null
+  }
+
+  const grok = id.startsWith("x-ai/grok-")
+    ? id.slice("x-ai/".length)
+    : id.startsWith("grok-")
+      ? id
+      : null
+  if (grok) {
+    if (grok === "grok-4.5") return [...EFFORT_LOW_MEDIUM_HIGH]
+    if (grok === "grok-4.6") return ["low", "medium", "high", "xhigh"]
+    return [...EFFORT_LOW_MEDIUM_HIGH]
+  }
+
+  const qwen = id.startsWith("qwen/")
+    ? id.slice("qwen/".length)
+    : id.startsWith("qwen")
+      ? id
+      : null
+  if (qwen) {
+    if (qwen.startsWith("qwen3-vl-")) return [] // instruct models do not think
+    if (qwen.startsWith("qwen3.8-27b")) return ["none", "low", "medium", "xhigh"]
+    if (qwen === "qwen4-35b-a3b") return ["none", "low", "high", "xhigh"]
+    if (qwen.startsWith("qwen3") || qwen.startsWith("qwen4")) {
+      return [...EFFORT_NONE_LOW_MEDIUM_HIGH_MAX]
+    }
+    return null
+  }
+
+  if (id.startsWith("meta/muse-") || id.startsWith("muse-")) {
+    return ["low", "medium", "high", "xhigh"]
+  }
+  if (id === "mistral-large-4") return [...EFFORT_LOW_MEDIUM_HIGH]
+  if (id === "tencent/hy4" || id === "hy4") return ["none", "low", "high"]
+  if (id.startsWith("inclusionai/ling-") || id.startsWith("ling-")) {
+    return [...EFFORT_NONE_LOW_MEDIUM_HIGH_MAX]
+  }
+  if (id.startsWith("xiaomi/mimo-") || id.startsWith("mimo-")) {
+    return [...EFFORT_NONE_LOW_MEDIUM_HIGH_MAX]
+  }
+  if (id === "nvidia/nemotron-3-ultra-550b-a55b" || id === "nemotron-3-ultra-550b-a55b") {
+    return ["none", "medium", "high"]
+  }
+  if (id.startsWith("nvidia/nemotron-3.5") || id.startsWith("nemotron-3.5")) {
+    return [...EFFORT_NONE_LOW_MEDIUM_HIGH_MAX]
+  }
+  if (id === "reflection/beam-1.0-501b-a23b" || id === "beam-1.0-501b-a23b") {
+    return ["low", "medium", "high", "xhigh", "max"]
+  }
+  if (
+    id === "thinkingmachines/inkling-2-mini" ||
+    id === "harness-hub/inkling-2-mini-pi-adapted" ||
+    id === "inkling-2-mini"
+  ) {
+    return ["none", "minimal", "low", "medium", "high", "max"]
+  }
+  if (id === "thinkingmachines/inkling-2-small" || id === "inkling-2-small") {
+    return ["minimal", "low", "medium", "high", "max"]
+  }
+  if (id === "particle-ai/particle-1" || id === "particle-1") {
+    return ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+  }
+  if (id === "ibm-granite/granite-4.2-8b" || id === "granite-4.2-8b") {
+    return ["none", "low", "high"]
+  }
+  return null
+}
+
+// OmniRoute ids can carry provider/vendor prefixes (`cc/claude-opus-4-6`,
+// `routerplus/deepseek/deepseek-v4.1-flash-1214`, `unc/turboderp/Qwen3.8-27B-exl3`).
+// Try the full id, then each suffix after dropping leading path segments.
+export function reasoningLevelsFor(rawId) {
+  const id = String(rawId ?? "").trim().toLowerCase()
+  if (!id) return []
+  const parts = id.split("/")
+  for (let index = 0; index < parts.length; index += 1) {
+    const levels = familyLevels(parts.slice(index).join("/"))
+    if (levels !== null) return levels
+  }
+  return []
+}
+
+function declaredEffortTiers(caps) {
+  if (!Array.isArray(caps.effort_tiers)) return []
+  return [
+    ...new Set(
+      caps.effort_tiers
+        .filter((tier) => typeof tier === "string" && tier.trim())
+        .map((tier) => tier.trim()),
+    ),
+  ]
+}
+
+// True when OmniRoute says the model reasons, or when it says nothing about
+// reasoning at all (then the conservative family map decides).
+function isReasoningCapable(caps) {
+  if (caps.reasoning === true || caps.thinking === true || caps.supportsThinking === true) {
+    return true
+  }
+  if (caps.reasoning === false || caps.thinking === false || caps.supportsThinking === false) {
+    return false
+  }
+  return true
+}
+
 export function normalizeModel(raw) {
   const id = typeof raw?.id === "string" ? raw.id.trim() : ""
   if (!id) return null
@@ -235,15 +442,9 @@ export function normalizeModel(raw) {
   const vision = inputModalities.includes("image") || caps.vision === true
   const input = vision ? ["text", "image"] : ["text"]
   const tools = caps.tool_calling !== false
-  const tiers = Array.isArray(caps.effort_tiers)
-    ? [
-        ...new Set(
-          caps.effort_tiers
-            .filter((tier) => typeof tier === "string" && tier.trim())
-            .map((tier) => tier.trim()),
-        ),
-      ]
-    : []
+  const tiers = declaredEffortTiers(caps)
+  const reasoningCapable = tiers.length > 0 || isReasoningCapable(caps)
+  const reasoning = tiers.length > 0 ? tiers : reasoningCapable ? reasoningLevelsFor(id) : []
   const releasedRaw =
     typeof raw.release_date === "string"
       ? raw.release_date
@@ -265,7 +466,8 @@ export function normalizeModel(raw) {
     output,
     input,
     tools,
-    reasoning: tiers,
+    reasoning,
+    reasoningCapable,
     released,
   }
 }
@@ -303,6 +505,8 @@ export function normalizeStoredModel(raw) {
         ),
       ]
     : []
+  const reasoningCapable = raw.reasoningCapable === true || tiers.length > 0
+  const reasoning = tiers.length > 0 ? tiers : reasoningCapable ? reasoningLevelsFor(id) : []
   const released =
     typeof raw.released === "string" && Number.isFinite(Date.parse(raw.released))
       ? raw.released
@@ -314,7 +518,8 @@ export function normalizeStoredModel(raw) {
     output: positiveInt(raw.output) ?? DEFAULT_OUTPUT_LIMIT,
     input,
     tools: raw.tools !== false,
-    reasoning: tiers,
+    reasoning,
+    reasoningCapable,
     released,
   }
 }

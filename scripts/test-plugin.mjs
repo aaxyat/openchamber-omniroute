@@ -36,6 +36,7 @@ const catalogModels = [
     input: ["text"],
     tools: true,
     reasoning: [],
+    reasoningCapable: true,
     released: null,
   },
   {
@@ -168,7 +169,14 @@ try {
     const codex = models.find((m) => m.id === "codex/gpt-5.5")
     assert.deepEqual(codex.capabilities.input, ["text"])
     assert.deepEqual(codex.limit, { context: 400000, output: 32768 })
-    assert.deepEqual(codex.variants, [])
+    assert.deepEqual(
+      codex.variants,
+      ["none", "low", "medium", "high", "xhigh"].map((level) => ({
+        id: level,
+        settings: { reasoningEffort: level },
+      })),
+      "a reasoning-capable model with no stored tiers gets family-heuristic variants",
+    )
     assert.equal(codex.time.released, 0)
 
     const llama = models.find((m) => m.id === "local/llama")
