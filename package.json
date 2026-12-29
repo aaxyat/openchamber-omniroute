@@ -1,0 +1,67 @@
+{
+  "name": "openchamber-omniroute",
+  "version": "1.0.0",
+  "license": "MIT",
+  "description": "OmniRoute — connect your OmniRoute gateway as an OpenCode provider with a panel, live model catalog, and usage monitor for OpenChamber.",
+  "keywords": [
+    "openchamber",
+    "opencode",
+    "omniroute",
+    "provider",
+    "extension",
+    "plugin"
+  ],
+  "type": "module",
+  "files": [
+    "panel/",
+    "plugin/",
+    "service/",
+    "logos/",
+    "scripts/",
+    "README.md",
+    "LICENSE"
+  ],
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": {
+      "openchamber": ">=2.7.0"
+    },
+    "id": "omniroute",
+    "name": "OmniRoute",
+    "icon": "logos/omniroute.svg",
+    "contributes": {
+      "panel": {
+        "id": "omniroute",
+        "name": "OmniRoute",
+        "icon": "logos/omniroute.svg",
+        "entry": "panel/index.html"
+      },
+      "service": {
+        "entry": "service/main.js",
+        "runtime": "host",
+        "provides": [
+          "quota"
+        ]
+      },
+      "quota": {
+        "providers": []
+      },
+      "providerLogos": {
+        "omniroute": "logos/omniroute.svg"
+      },
+      "opencodePlugin": "plugin",
+      "filesystem": [
+        "~/.config/opencode/omniroute.json",
+        "~/.config/opencode/omniroute-key",
+        "~/.cache/omniroute/**"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "bun scripts/build-panel.mjs",
+    "test": "node scripts/test-core.mjs && node scripts/test-service.mjs && node scripts/test-plugin.mjs && node scripts/test-panel.mjs"
+  },
+  "devDependencies": {
+    "@openchamber/sdk": "2.10.2"
+  }
+}
